@@ -85,8 +85,9 @@ a.btn{display:block;text-decoration:none}
     <div class="modes">
       <button class="btn red" id="btn-local" type="button">1台のスマホを交互に使う</button>
       <button class="btn blue" id="btn-online" type="button">2台のスマホで対戦する</button>
+      <button class="btn" id="btn-random" type="button">知らない人と対戦する</button>
     </div>
-    <p class="note" id="online-note">2台で遊ぶときは、部屋のリンクを相手に送ります。相手はリンクを開くだけで参加できます。</p>
+    <p class="note" id="online-note">2台で遊ぶときは、部屋のリンクを相手に送ります。相手はリンクを開くだけで参加できます。「知らない人と対戦する」は、同じときに待っている人と自動でつながり、お題も自動で決まります。</p>
   </div>
 </section>
 
@@ -104,6 +105,18 @@ a.btn{display:block;text-decoration:none}
 .tag.b{color:var(--on-blue);background:var(--blue)}
 form{display:flex;flex-direction:column;gap:10px;margin:0}
 </style>
+<section id="search" class="card" hidden>
+  <h2>対戦相手を探しています</h2>
+  <p class="note" id="search-text">相手が見つかると自動で始まります。</p>
+  <button class="btn ghost" id="btn-cancel" type="button">探すのをやめる</button>
+</section>
+
+<section id="gone" class="card" hidden>
+  <h2>相手の接続が切れています</h2>
+  <p class="note">戻ってこない場合は、別の相手を探せます。</p>
+  <button class="btn ghost" id="btn-gone-next" type="button">別の相手を探す</button>
+</section>
+
 <section id="theme" class="card" hidden>
   <h2>お題を決めてください</h2>
   <p class="note">2人ともこのお題に合う答えを決めます。</p>
@@ -232,6 +245,7 @@ body.busy .ansbtn{opacity:.5}
         <dt id="rv-b-name"></dt><dd id="rv-b"></dd>
       </dl>
       <button class="btn" type="button" id="btn-rematch">もう一度対戦する</button>
+      <button class="btn ghost" type="button" id="btn-next" hidden>別の相手を探す</button>
     </div>
   </div>
 </section>
@@ -244,6 +258,7 @@ body.busy .ansbtn{opacity:.5}
 <footer class="foot" id="foot" hidden>
   <button class="link" type="button" id="btn-home">最初の画面に戻る</button>
   <button class="link" type="button" id="btn-restart">対戦をやり直す</button>
+  <button class="link" type="button" id="btn-report" hidden>この相手を通報する</button>
 </footer>
 <div id="toast" role="status" hidden></div>
 </div>
@@ -257,7 +272,7 @@ var DB_URL='https://shotaibattle-default-rtdb.asia-southeast1.firebasedatabase.a
 var $=function(id){return document.getElementById(id)};
 var other=function(s){return s==='a'?'b':'a'};
 var GLYPH={yes:'○',no:'×',maybe:'△',unk:'？',hit:'◎',miss:'×'};
-function newGame(){return {round:1,seats:{a:{taken:false,ready:false},b:{taken:false,ready:false}},secrets:{a:'',b:''},reveals:{a:'',b:''},moves:[],me:null,theme:''}}
+function newGame(){return {round:1,seats:{a:{taken:false,ready:false},b:{taken:false,ready:false}},secrets:{a:'',b:''},reveals:{a:'',b:''},moves:[],me:null,theme:'',random:false}}
 
 var L=newGame(), O=newGame();
 var mode='home';      // home | local | online
@@ -288,9 +303,15 @@ function render(){
   show('home',mode==='home');
   var seated=mode==='local'||(onl&&net==='ok'&&!!O.me);
   show('net',onl&&!seated); if(onl&&!seated) renderNet();
-  show('theme',seated&&v.phase==='theme');
+  var rnd=onl&&O.random, opp=(onl&&O.me)?O.seats[other(O.me)]:null;
+  var searching=rnd&&seated&&!!opp&&!opp.taken;
+  show('search',searching);
+  if(searching) $('search-text').textContent=searchLong?'今は他に待っている人がいないようです。このまま待つこともできます。':'相手が見つかると自動で始まります。';
+  show('gone',rnd&&seated&&!!opp&&opp.taken&&opp.gone===true);
+  var active=seated&&!searching;
+  show('theme',active&&!rnd&&v.phase==='theme');
   var setupSeat=null, passing=false;
-  if(seated&&v.phase==='setup'){ if(mode==='local'){ if(step==='pass') passing=true; else setupSeat=(step==='b'?'b':'a'); } else setupSeat=O.me; }
+  if(active&&v.phase==='setup'){ if(mode==='local'){ if(step==='pass') passing=true; else setupSeat=(step==='b'?'b':'a'); } else setupSeat=O.me; }
   show('setup',!!setupSeat); show('pass',passing);
   var inviting=false;
   if(setupSeat){
@@ -298,16 +319,19 @@ function render(){
     var tag=$('setup-tag'); tag.textContent=setupSeat==='a'?'紅':'藍'; tag.className='tag'+(setupSeat==='b'?' b':'');
     var ready=g.seats[setupSeat].ready;
     $('setup-title').textContent=ready?'答えを決めました':(nameOf(setupSeat)+'の答えを決めてください');
-    inviting=onl&&!g.seats[other(setupSeat)].taken;
+    inviting=onl&&!rnd&&!g.seats[other(setupSeat)].taken;
     show('setup-form',!ready); show('setup-wait',ready&&!inviting);
     if(ready&&!inviting) $('setup-wait').textContent='相手が答えを決めるのを待っています。';
   }
   flex('invite',inviting);
-  var inGame=seated&&(v.phase==='play'||v.phase==='done');
+  var inGame=active&&(v.phase==='play'||v.phase==='done');
   flex('game',inGame);
   if(inGame) renderGame(v,g);
   show('foot',mode!=='home');
-  var rs=$('btn-restart'); rs.hidden=!(mode==='local'||(onl&&net==='ok'));
+  var rs=$('btn-restart'); rs.hidden=!(mode==='local'||(onl&&net==='ok'&&!rnd));
+  show('btn-next',rnd);
+  var rp=$('btn-report'); rp.hidden=!(rnd&&seated&&!!opp&&opp.taken);
+  rp.textContent=reportArmed?'もう一度押すと通報して終了します':'この相手を通報する';
   rs.textContent=armed?'もう一度押すと消えます':(onl?'部屋をリセットする':'対戦をやり直す');
 }
 function renderNet(){
@@ -397,6 +421,11 @@ var local={
 
 /* ---------- 2台モード（部屋ごとの共有データ） ---------- */
 var room=null, fb=null, myId=null, unsub=null, slowTimer=null, revealedRound=0, raw={}, mySecret=null, autoJoin=false;
+var isRandom=false, themeSent=0, hb=null, searchTimer=null, searchLong=false, connUnsub=null, connected=false, presenceKey='', leaving=false, reportArmed=false;
+var THEMES=['食べ物','漫画の名前','アニメのキャラクター','有名人','動物'];
+/* 仮のNGワード。知らない人同士の対戦で、暴言・性的な言葉・連絡先の交換を伏せ字にする。 */
+var NG=[/死ね/g,/氏ね/g,/タヒね/g,/殺す/g,/ころすぞ/g,/くたばれ/g,/きもい/g,/キモ[いイ]/g,/うざい/g,/ウザ[いイ]/g,/クズ/g,/ブス/g,/ガイジ/g,/がいじ/g,/ちんこ/g,/チンコ/g,/まんこ/g,/マンコ/g,/セックス/g,/レイプ/g,/fuck/gi,/shit/gi,/bitch/gi,/sex/gi,/https?:\/\/\S+/gi,/[0-9０-９]{7,}/g];
+function mask(t){ return NG.reduce(function(s,re){ return s.replace(re,function(m){ return new Array(m.length+1).join('＊') }) },String(t)) }
 function onlineReady(){return !!DB_URL||!!window.SHOTAI_FB}
 function roomFromUrl(){ var m=/[?&]room=([a-z0-9]{6})(?:&|$)/.exec(location.search); return m?m[1]:null }
 function newCode(){ var c='abcdefghjkmnpqrstuvwxyz23456789',s=''; for(var i=0;i<6;i++) s+=c.charAt(Math.floor(Math.random()*c.length)); return s }
@@ -407,7 +436,7 @@ async function loadFb(){
   var base='https://www.gstatic.com/firebasejs/10.14.1/';
   var a=await import(base+'firebase-app.js'), d=await import(base+'firebase-database.js');
   var db=d.getDatabase(a.initializeApp({databaseURL:DB_URL}));
-  return {ref:function(p){return d.ref(db,p)},onValue:d.onValue,set:d.set,update:d.update,runTransaction:d.runTransaction};
+  return {ref:function(p){return d.ref(db,p)},onValue:d.onValue,set:d.set,update:d.update,runTransaction:d.runTransaction,remove:d.remove,onDisconnect:d.onDisconnect};
 }
 function deviceId(){
   var k='shotai-device', v=null;
@@ -422,39 +451,106 @@ function recompute(){
   O.round=(raw.meta&&(raw.meta.round|0))||1;
   ['a','b'].forEach(function(x){
     var d=seats[x], has=!!(d&&d.uid);
-    O.seats[x]={taken:has,ready:has&&d.readyRound===O.round,mine:has&&d.uid===myId};
-    O.reveals[x]=(d&&d.reveal&&d.reveal.round===O.round&&typeof d.reveal.text==='string')?d.reveal.text.slice(0,40):'';
+    O.seats[x]={taken:has,ready:has&&d.readyRound===O.round,mine:has&&d.uid===myId,gone:has&&d.gone===true};
+    O.reveals[x]=(d&&d.reveal&&d.reveal.round===O.round&&typeof d.reveal.text==='string')?mask(d.reveal.text.slice(0,40)):'';
   });
   O.me=O.seats.a.mine?'a':(O.seats.b.mine?'b':null);
   var th=raw.meta&&raw.meta.theme;
-  O.theme=(th&&th.round===O.round&&typeof th.text==='string')?th.text.slice(0,20):'';
+  O.theme=(th&&th.round===O.round&&typeof th.text==='string')?mask(th.text.slice(0,20)):'';
+  O.random=isRandom||!!(raw.meta&&raw.meta.random);
   O.moves=Object.keys(mv).map(function(id){var m=mv[id]||{};return {id:id,round:m.round,n:m.n|0,by:m.by,kind:m.kind==='g'?'g':'q',text:m.text,ans:(m.ans in GLYPH)?m.ans:null}})
     .filter(function(m){return m.round===O.round&&(m.by==='a'||m.by==='b')&&typeof m.text==='string'})
     .sort(function(x,y){return x.n-y.n});
-  O.moves.forEach(function(m){m.text=m.text.slice(0,80)});
+  O.moves.forEach(function(m){m.text=mask(m.text.slice(0,80))});
   O.secrets={a:'',b:''}; if(O.me&&mySecret&&mySecret.round===O.round) O.secrets[O.me]=mySecret.text;
   if(mode==='online'&&O.me&&mySecret&&mySecret.round===O.round&&!O.reveals[O.me]&&revealedRound!==O.round&&view().phase==='done'){
     revealedRound=O.round;
     fb.update(fb.ref(P('seats/'+O.me)),{reveal:{round:O.round,text:mySecret.text}}).catch(function(){});
   }
+  if(mode==='online'&&O.me&&!leaving){
+    var op=O.seats[other(O.me)];
+    if(hb&&op.taken){ stopHb(); fb.remove(fb.ref('queue/'+myId)).catch(function(){}); }
+    if(presenceKey!==room+O.me){ presenceKey=room+O.me; armPresence(); }
+    else if(O.seats[O.me].gone&&connected) armPresence();
+    if(O.random&&!O.theme&&themeSent!==O.round&&!view().win){
+      themeSent=O.round;
+      fb.update(fb.ref(P('meta')),{random:true,theme:{round:O.round,text:THEMES[Math.floor(Math.random()*THEMES.length)]}}).catch(function(){themeSent=0});
+    }
+  }
+}
+function armPresence(){
+  if(!connected||!O.me||!room||leaving) return;
+  try{ fb.onDisconnect(fb.ref(P('seats/'+O.me+'/gone'))).set(true) }catch(e){}
+  if(O.seats[O.me].gone) fb.update(fb.ref(P('seats/'+O.me)),{gone:null}).catch(function(){});
+}
+function stopHb(){ clearInterval(hb); hb=null; clearTimeout(searchTimer); }
+function clearUrl(){ try{history.replaceState(null,'',location.pathname)}catch(e){} }
+async function leaveRoom(){
+  leaving=true; stopHb();
+  try{ if(fb&&myId) await fb.remove(fb.ref('queue/'+myId)) }catch(e){}
+  try{ if(fb&&O.me&&room){ await fb.update(fb.ref(P('seats/'+O.me)),{gone:true}); fb.onDisconnect(fb.ref(P('seats/'+O.me+'/gone'))).cancel(); } }catch(e){}
+  if(unsub){ try{unsub()}catch(e){} unsub=null; }
+  O=newGame(); raw={}; room=null; net='idle'; isRandom=false; themeSent=0; revealedRound=0; mySecret=null; searchLong=false; presenceKey=''; lastSig=''; autoJoin=false;
+  clearTimeout(slowTimer); clearUrl(); leaving=false;
+}
+function subscribeRoom(auto){
+  $('invite-url').value=inviteUrl();
+  $('btn-line').href='https://line.me/R/share?text='+encodeURIComponent('正体当てバトルで対戦しよう '+inviteUrl());
+  autoJoin=!!auto; net='loading'; render();
+  clearTimeout(slowTimer); slowTimer=setTimeout(function(){ if(net==='loading'){net='slow';render()} },10000);
+  myId=deviceId(); loadSecret();
+  var r0=room;
+  if(!unsub) unsub=fb.onValue(fb.ref(P()),function(s){
+    if(room!==r0) return;
+    raw=s.val()||{};
+    var first=net!=='ok'; if(first){ net='ok'; clearTimeout(slowTimer); }
+    recompute(); render();
+    if(first&&autoJoin&&!O.me){ autoJoin=false; online.join(); }
+  },function(){ net='dead'; unsub=null; render(); });
+  if(!connUnsub) connUnsub=fb.onValue(fb.ref('.info/connected'),function(s){ connected=s.val()===true; if(connected) armPresence(); });
 }
 async function startOnline(auto){
   mode='online'; armed=false; lastSig='';
   if(net==='ok'){ render(); return; }
   if(!onlineReady()){ net='dead'; render(); return; }
   if(!room){ room=roomFromUrl()||newCode(); try{history.replaceState(null,'','?room='+room)}catch(e){} }
-  $('invite-url').value=inviteUrl();
-  $('btn-line').href='https://line.me/R/share?text='+encodeURIComponent('正体当てバトルで対戦しよう '+inviteUrl());
-  autoJoin=!!auto; net='loading'; render();
-  clearTimeout(slowTimer); slowTimer=setTimeout(function(){ if(net==='loading'){net='slow';render()} },10000);
-  try{ fb=fb||await loadFb() }catch(e){ clearTimeout(slowTimer); net='dead'; render(); return; }
-  myId=deviceId(); loadSecret();
-  if(!unsub) unsub=fb.onValue(fb.ref(P()),function(s){
-    raw=s.val()||{};
-    var first=net!=='ok'; if(first){ net='ok'; clearTimeout(slowTimer); }
-    recompute(); render();
-    if(first&&autoJoin&&!O.me){ autoJoin=false; online.join(); }
-  },function(){ net='dead'; unsub=null; render(); });
+  net='loading'; render();
+  try{ fb=fb||await loadFb() }catch(e){ net='dead'; render(); return; }
+  subscribeRoom(auto);
+}
+var matching=false;
+async function startRandom(){
+  if(busy||matching) return; matching=true;
+  try{
+    armed=false; lastSig='';
+    if(room||unsub) await leaveRoom();
+    mode='online'; isRandom=true; net='loading'; render();
+    try{ fb=fb||await loadFb() }catch(e){ isRandom=false; net='dead'; render(); return; }
+    myId=deviceId();
+    var mine=newCode(), found=null, now=Date.now();
+    try{
+      await fb.runTransaction(fb.ref('queue'),function(cur){
+        cur=cur||{}; found=null;
+        var ks=Object.keys(cur);
+        for(var i=0;i<ks.length;i++){
+          var k=ks[i], e=cur[k];
+          if(k===myId) continue;
+          if(!e||typeof e.room!=='string'||!/^[a-z0-9]{6}$/.test(e.room)||!(now-e.ts<90000)){ delete cur[k]; continue; }
+          found=e.room; delete cur[k]; break;
+        }
+        if(found) delete cur[myId]; else cur[myId]={room:mine,ts:now};
+        return cur;
+      });
+    }catch(e){ isRandom=false; net='idle'; mode='home'; render(); toast('今は使えません。時間をおいて試してください。'); return; }
+    room=found||mine;
+    try{history.replaceState(null,'','?room='+room)}catch(e){}
+    if(!found){
+      try{ fb.onDisconnect(fb.ref('queue/'+myId)).remove() }catch(e){}
+      hb=setInterval(function(){ fb.update(fb.ref('queue/'+myId),{room:mine,ts:Date.now()}).catch(function(){}) },20000);
+      searchLong=false; searchTimer=setTimeout(function(){ searchLong=true; render() },45000);
+    }
+    subscribeRoom(true);
+  }finally{ matching=false; }
 }
 async function guarded(fn){
   if(busy) return; busy=true; render();
@@ -474,7 +570,7 @@ var online={
     toast('席が2つとも埋まっています。');
   })},
   setTheme:function(t){ return guarded(async function(){
-    await fb.update(fb.ref(P('meta')),{theme:{round:O.round,text:t}});
+    await fb.update(fb.ref(P('meta')),{theme:{round:O.round,text:mask(t)}});
   })},
   setSecret:function(t){ return guarded(async function(){
     mySecret={round:O.round,text:t}; saveSecret();
@@ -483,7 +579,7 @@ var online={
   ask:function(kind,t){ return guarded(async function(){
     var v=view(); if(v.phase!=='play'||v.pending||v.asker!==O.me) return;
     var n=O.moves.length+1;
-    await fb.set(fb.ref(P('moves/r'+O.round+'-'+String(n).padStart(3,'0'))),{round:O.round,n:n,by:O.me,kind:kind,text:t});
+    await fb.set(fb.ref(P('moves/r'+O.round+'-'+String(n).padStart(3,'0'))),{round:O.round,n:n,by:O.me,kind:kind,text:mask(t)});
   })},
   answer:function(a){ return guarded(async function(){
     var v=view(); if(!v.pending||v.pending.by===O.me) return;
@@ -531,7 +627,20 @@ $('ask-form').addEventListener('submit',function(e){e.preventDefault();send('q')
 $('btn-guess').onclick=function(){send('g')};
 Array.prototype.forEach.call(document.querySelectorAll('.ansbtn'),function(b){ b.onclick=function(){ after(act().answer(b.getAttribute('data-ans'))) } });
 $('btn-rematch').onclick=function(){ after(act().rematch()) };
-$('btn-home').onclick=function(){ mode='home'; armed=false; render() };
+async function goHome(){ if(mode==='online'&&(O.random||isRandom)) await leaveRoom(); mode='home'; armed=false; render(); }
+$('btn-home').onclick=goHome; $('btn-cancel').onclick=goHome;
+$('btn-random').onclick=$('btn-gone-next').onclick=$('btn-next').onclick=function(){ startRandom() };
+$('btn-report').onclick=async function(){
+  if(!reportArmed){ reportArmed=true; render(); setTimeout(function(){ if(reportArmed){reportArmed=false;render()} },4000); return; }
+  reportArmed=false;
+  var ok=true, mv=raw.moves||{};
+  try{
+    await fb.set(fb.ref('reports/'+room+'_'+myId),{room:room,by:myId,seat:other(O.me),ts:Date.now(),theme:String((raw.meta&&raw.meta.theme&&raw.meta.theme.text)||'').slice(0,20),
+      moves:Object.keys(mv).map(function(id){var m=mv[id]||{};return {by:String(m.by||''),kind:String(m.kind||''),text:String(m.text||'').slice(0,80),ans:String(m.ans||'')}})});
+  }catch(e){ ok=false }
+  await leaveRoom(); mode='home'; render();
+  toast(ok?'通報しました。対戦を終了しました。':'通報を送れませんでした。対戦は終了しました。');
+};
 $('btn-restart').onclick=function(){
   if(!armed){ armed=true; render(); setTimeout(function(){ if(armed){armed=false;render()} },4000); return; }
   armed=false;
@@ -539,7 +648,7 @@ $('btn-restart').onclick=function(){
 };
 
 /* ---------- 起動 ---------- */
-show('btn-online',onlineReady()); show('online-note',onlineReady());
+show('btn-online',onlineReady()); show('btn-random',onlineReady()); show('online-note',onlineReady());
 if(roomFromUrl()&&onlineReady()) startOnline(false); else render();
 })();
 

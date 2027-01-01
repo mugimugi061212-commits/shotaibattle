@@ -1,0 +1,19 @@
+{
+  "rules": {
+    "rooms": {
+      "$room": {
+        ".read": "$room.matches(/^[a-z0-9]{6}$/)",
+        ".write": "$room.matches(/^[a-z0-9]{6}$/)"
+      }
+    },
+    "queue": {
+      ".read": true,
+      ".write": true
+    },
+    "reports": {
+      "$id": {
+        ".write": "!data.exists()"
+      }
+    }
+  }
+}
