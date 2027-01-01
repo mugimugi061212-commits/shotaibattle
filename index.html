@@ -62,6 +62,10 @@ button,input{font:inherit;color:inherit} button{cursor:pointer}
 .btn.red{background:var(--red);border-color:var(--red);color:var(--on-red)}
 .btn.blue{background:var(--blue);border-color:var(--blue);color:var(--on-blue)}
 .btn.gold{background:transparent;border-color:var(--gold);color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:2px solid var(--ink);background:var(--surface);border-radius:99px;padding:9px 14px;font-weight:700}
+body.busy .chip{opacity:.5}
+.theme-line{font-size:.95rem;color:var(--muted)} .theme-line b{color:var(--ink)}
 a.btn{display:block;text-decoration:none}
 .btn:disabled,body.busy .btn{opacity:.5;cursor:default}
 .note{color:var(--muted);font-size:.86rem}
@@ -71,7 +75,7 @@ a.btn{display:block;text-decoration:none}
   <div class="card">
     <h2>遊び方</h2>
     <ol class="steps">
-      <li><span>お互いに答えを1つ決める。人物・キャラクター・物など何でもよい。</span></li>
+      <li><span>最初にお題を決める（食べ物、漫画の名前など）。お互いにお題に合う答えを1つ決める。</span></li>
       <li><span>交互に「はい・いいえ」で答えられる質問をする。</span></li>
       <li><span>自分の番に「これで当てる」で答えを言う。当たれば勝ち。はずれたら相手の番。</span></li>
     </ol>
@@ -100,8 +104,27 @@ a.btn{display:block;text-decoration:none}
 .tag.b{color:var(--on-blue);background:var(--blue)}
 form{display:flex;flex-direction:column;gap:10px;margin:0}
 </style>
+<section id="theme" class="card" hidden>
+  <h2>お題を決めてください</h2>
+  <p class="note">2人ともこのお題に合う答えを決めます。</p>
+  <div class="chips">
+    <button class="chip" type="button" data-theme="食べ物">食べ物</button>
+    <button class="chip" type="button" data-theme="漫画の名前">漫画の名前</button>
+    <button class="chip" type="button" data-theme="アニメのキャラクター">アニメのキャラクター</button>
+    <button class="chip" type="button" data-theme="有名人">有名人</button>
+    <button class="chip" type="button" data-theme="動物">動物</button>
+    <button class="chip" type="button" data-theme="なんでもあり">なんでもあり</button>
+  </div>
+  <form id="theme-form" autocomplete="off">
+    <label class="note" for="theme-input">自分で決める</label>
+    <input class="field" id="theme-input" name="theme-word" type="text" maxlength="20" placeholder="例：ディズニーのキャラクター" autocomplete="off">
+    <button class="btn" type="submit">このお題にする</button>
+  </form>
+</section>
+
 <section id="setup" class="card" hidden>
   <div><span class="tag" id="setup-tag">紅</span></div>
+  <p class="theme-line">お題：<b id="setup-theme"></b></p>
   <h2 id="setup-title">あなたの答えを決めてください</h2>
   <form id="setup-form" autocomplete="off">
     <label class="note" for="secret">相手に当てさせる答え（相手には見せない）</label>
@@ -144,6 +167,7 @@ form{display:flex;flex-direction:column;gap:10px;margin:0}
     <div class="vs" aria-hidden="true">VS</div>
     <div class="side b" id="side-b"><span class="who" id="who-b">プレイヤー2</span><span class="cnt"><span id="cnt-b">0</span><small>手</small></span><span class="act" id="act-b"></span></div>
   </div>
+  <p class="theme-line">お題：<b id="game-theme"></b></p>
   <p class="mine-chip" id="mine-chip" hidden>あなたの答え：<b id="mine-text"></b></p>
 
 <style>
@@ -233,7 +257,7 @@ var DB_URL='https://shotaibattle-default-rtdb.asia-southeast1.firebasedatabase.a
 var $=function(id){return document.getElementById(id)};
 var other=function(s){return s==='a'?'b':'a'};
 var GLYPH={yes:'○',no:'×',maybe:'△',unk:'？',hit:'◎',miss:'×'};
-function newGame(){return {round:1,seats:{a:{taken:false,ready:false},b:{taken:false,ready:false}},secrets:{a:'',b:''},reveals:{a:'',b:''},moves:[],me:null}}
+function newGame(){return {round:1,seats:{a:{taken:false,ready:false},b:{taken:false,ready:false}},secrets:{a:'',b:''},reveals:{a:'',b:''},moves:[],me:null,theme:''}}
 
 var L=newGame(), O=newGame();
 var mode='home';      // home | local | online
@@ -248,7 +272,7 @@ function view(){
   var win=null; for(var i=0;i<ms.length;i++){if(ms[i].kind==='g'&&ms[i].ans==='hit'){win=ms[i];break}}
   var first=g.round%2?'a':'b';
   var asker=pending?pending.by:(last?other(last.by):first);
-  var phase=win?'done':((g.seats.a.ready&&g.seats.b.ready)?'play':'setup');
+  var phase=win?'done':(!g.theme?'theme':((g.seats.a.ready&&g.seats.b.ready)?'play':'setup'));
   var cnt={a:0,b:0}; ms.forEach(function(m){cnt[m.by]++});
   return {pending:pending,win:win,asker:asker,phase:phase,cnt:cnt,actor:pending?other(pending.by):asker};
 }
@@ -264,11 +288,13 @@ function render(){
   show('home',mode==='home');
   var seated=mode==='local'||(onl&&net==='ok'&&!!O.me);
   show('net',onl&&!seated); if(onl&&!seated) renderNet();
+  show('theme',seated&&v.phase==='theme');
   var setupSeat=null, passing=false;
   if(seated&&v.phase==='setup'){ if(mode==='local'){ if(step==='pass') passing=true; else setupSeat=(step==='b'?'b':'a'); } else setupSeat=O.me; }
   show('setup',!!setupSeat); show('pass',passing);
   var inviting=false;
   if(setupSeat){
+    $('setup-theme').textContent=g.theme;
     var tag=$('setup-tag'); tag.textContent=setupSeat==='a'?'紅':'藍'; tag.className='tag'+(setupSeat==='b'?' b':'');
     var ready=g.seats[setupSeat].ready;
     $('setup-title').textContent=ready?'答えを決めました':(nameOf(setupSeat)+'の答えを決めてください');
@@ -277,7 +303,7 @@ function render(){
     if(ready&&!inviting) $('setup-wait').textContent='相手が答えを決めるのを待っています。';
   }
   flex('invite',inviting);
-  var inGame=seated&&v.phase!=='setup';
+  var inGame=seated&&(v.phase==='play'||v.phase==='done');
   flex('game',inGame);
   if(inGame) renderGame(v,g);
   show('foot',mode!=='home');
@@ -309,6 +335,7 @@ function renderGame(v,g){
     $('side-'+x).classList.toggle('on',on);
     $('act-'+x).textContent=v.phase==='done'?(v.win.by===x?'勝ち':''):(on?(v.pending?'答える番':'質問する番'):'');
   });
+  $('game-theme').textContent=g.theme;
   var chip=mode==='online'&&!!g.secrets[g.me]; show('mine-chip',chip); if(chip) $('mine-text').textContent=g.secrets[g.me];
   var sig=mode+'|'+g.me+'|'+JSON.stringify(g.moves);
   if(sig!==lastSig){
@@ -361,6 +388,7 @@ function renderGame(v,g){
 
 /* ---------- 1台モード ---------- */
 var local={
+  setTheme:function(t){ L.theme=t },
   setSecret:function(t){ if(step==='a'){L.secrets.a=t;L.seats.a={taken:true,ready:true};step='pass'} else {L.secrets.b=t;L.seats.b={taken:true,ready:true};step='go'} },
   ask:function(kind,t){ var v=view(); L.moves.push({n:L.moves.length+1,by:v.asker,kind:kind,text:t,ans:null}) },
   answer:function(a){ var v=view(); if(v.pending) v.pending.ans=a },
@@ -398,6 +426,8 @@ function recompute(){
     O.reveals[x]=(d&&d.reveal&&d.reveal.round===O.round&&typeof d.reveal.text==='string')?d.reveal.text.slice(0,40):'';
   });
   O.me=O.seats.a.mine?'a':(O.seats.b.mine?'b':null);
+  var th=raw.meta&&raw.meta.theme;
+  O.theme=(th&&th.round===O.round&&typeof th.text==='string')?th.text.slice(0,20):'';
   O.moves=Object.keys(mv).map(function(id){var m=mv[id]||{};return {id:id,round:m.round,n:m.n|0,by:m.by,kind:m.kind==='g'?'g':'q',text:m.text,ans:(m.ans in GLYPH)?m.ans:null}})
     .filter(function(m){return m.round===O.round&&(m.by==='a'||m.by==='b')&&typeof m.text==='string'})
     .sort(function(x,y){return x.n-y.n});
@@ -443,6 +473,9 @@ var online={
     }
     toast('席が2つとも埋まっています。');
   })},
+  setTheme:function(t){ return guarded(async function(){
+    await fb.update(fb.ref(P('meta')),{theme:{round:O.round,text:t}});
+  })},
   setSecret:function(t){ return guarded(async function(){
     mySecret={round:O.round,text:t}; saveSecret();
     await fb.update(fb.ref(P('seats/'+O.me)),{readyRound:O.round});
@@ -471,6 +504,13 @@ $('btn-local').onclick=$('btn-net-local').onclick=function(){ mode='local'; arme
 $('btn-online').onclick=function(){ startOnline(true) };
 $('btn-join').onclick=function(){ online.join() };
 $('btn-pass').onclick=function(){ step='b'; render(); try{$('secret').focus()}catch(e){} };
+Array.prototype.forEach.call(document.querySelectorAll('.chip'),function(b){ b.onclick=function(){ after(act().setTheme(b.getAttribute('data-theme'))) } });
+$('theme-form').addEventListener('submit',function(e){
+  e.preventDefault();
+  var t=$('theme-input').value.trim().slice(0,20); if(!t){toast('お題を入力してください。');return}
+  $('theme-input').value='';
+  after(act().setTheme(t));
+});
 $('btn-copy').onclick=function(){
   var ok=function(){toast('リンクをコピーしました。')}, ng=function(){ try{$('invite-url').select()}catch(e){} toast('リンクを長押ししてコピーしてください。') };
   try{ navigator.clipboard.writeText(inviteUrl()).then(ok,ng) }catch(e){ ng() }
