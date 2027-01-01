@@ -81,13 +81,18 @@ a.btn{display:block;text-decoration:none}
     </ol>
   </div>
   <div class="card" style="margin-top:16px">
-    <h2>対戦のしかたを選ぶ</h2>
-    <div class="modes">
-      <button class="btn red" id="btn-local" type="button">1台のスマホを交互に使う</button>
-      <button class="btn blue" id="btn-online" type="button">2台のスマホで対戦する</button>
-      <button class="btn" id="btn-random" type="button">知らない人と対戦する</button>
+    <h2 id="home-title">誰と遊ぶかを選ぶ</h2>
+    <div class="modes" id="modes-top">
+      <button class="btn red" id="btn-friend" type="button">友だちと遊ぶ</button>
+      <button class="btn blue" id="btn-random" type="button">知らない人と遊ぶ</button>
+      <p class="note" id="random-note">「知らない人と遊ぶ」は、同じときに待っている人と自動でつながります。お題も自動で決まります。</p>
     </div>
-    <p class="note" id="online-note">2台で遊ぶときは、部屋のリンクを相手に送ります。相手はリンクを開くだけで参加できます。「知らない人と対戦する」は、同じときに待っている人と自動でつながり、お題も自動で決まります。</p>
+    <div class="modes" id="modes-friend" hidden>
+      <button class="btn" id="btn-online" type="button">リンクを送って2台で遊ぶ</button>
+      <button class="btn ghost" id="btn-local" type="button">1台のスマホを交互に使う</button>
+      <p class="note" id="online-note">リンクを送ると、友だちは開くだけで参加できます。</p>
+      <div><button class="link" id="btn-back" type="button">戻る</button></div>
+    </div>
   </div>
 </section>
 
@@ -278,7 +283,7 @@ var L=newGame(), O=newGame();
 var mode='home';      // home | local | online
 var step='a';         // 1台モードの答え入力：a → pass → b → go
 var net='idle';       // idle | loading | slow | ok | dead
-var busy=false, armed=false, lastSig='', lastStamp='';
+var busy=false, armed=false, lastSig='', lastStamp='', homeStep='top';
 function G(){return mode==='local'?L:O}
 
 function view(){
@@ -301,6 +306,8 @@ function render(){
   var v=view(), g=G(), onl=mode==='online';
   document.body.classList.toggle('busy',busy);
   show('home',mode==='home');
+  show('modes-top',homeStep==='top'); show('modes-friend',homeStep==='friend');
+  $('home-title').textContent=homeStep==='top'?'誰と遊ぶかを選ぶ':'友だちとの遊び方を選ぶ';
   var seated=mode==='local'||(onl&&net==='ok'&&!!O.me);
   show('net',onl&&!seated); if(onl&&!seated) renderNet();
   var rnd=onl&&O.random, opp=(onl&&O.me)?O.seats[other(O.me)]:null;
@@ -627,7 +634,9 @@ $('ask-form').addEventListener('submit',function(e){e.preventDefault();send('q')
 $('btn-guess').onclick=function(){send('g')};
 Array.prototype.forEach.call(document.querySelectorAll('.ansbtn'),function(b){ b.onclick=function(){ after(act().answer(b.getAttribute('data-ans'))) } });
 $('btn-rematch').onclick=function(){ after(act().rematch()) };
-async function goHome(){ if(mode==='online'&&(O.random||isRandom)) await leaveRoom(); mode='home'; armed=false; render(); }
+async function goHome(){ if(mode==='online'&&(O.random||isRandom)) await leaveRoom(); mode='home'; homeStep='top'; armed=false; render(); }
+$('btn-friend').onclick=function(){ homeStep='friend'; render() };
+$('btn-back').onclick=function(){ homeStep='top'; render() };
 $('btn-home').onclick=goHome; $('btn-cancel').onclick=goHome;
 $('btn-random').onclick=$('btn-gone-next').onclick=$('btn-next').onclick=function(){ startRandom() };
 $('btn-report').onclick=async function(){
@@ -648,7 +657,7 @@ $('btn-restart').onclick=function(){
 };
 
 /* ---------- 起動 ---------- */
-show('btn-online',onlineReady()); show('btn-random',onlineReady()); show('online-note',onlineReady());
+show('btn-online',onlineReady()); show('btn-random',onlineReady()); show('random-note',onlineReady()); show('online-note',onlineReady());
 if(roomFromUrl()&&onlineReady()) startOnline(false); else render();
 })();
 
