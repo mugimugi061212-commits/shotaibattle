@@ -85,7 +85,7 @@ a.btn{display:block;text-decoration:none}
     <div class="modes" id="modes-top">
       <button class="btn red" id="btn-friend" type="button">友だちと遊ぶ</button>
       <button class="btn blue" id="btn-random" type="button">知らない人と遊ぶ</button>
-      <p class="note" id="random-note">「知らない人と遊ぶ」は、同じときに待っている人と自動でつながります。お題も自動で決まります。</p>
+      <p class="note" id="random-note">「知らない人と遊ぶ」は、同じときに待っている人と自動でつながります。お題は自動で案が出て、2人がOKすると始まります。</p>
     </div>
     <div class="modes" id="modes-friend" hidden>
       <button class="btn" id="btn-online" type="button">リンクを送って2台で遊ぶ</button>
@@ -152,7 +152,8 @@ form{display:flex;flex-direction:column;gap:10px;margin:0}
     <div class="row">
       <button class="btn" type="button" id="btn-copy">リンクをコピー</button>
       <a class="btn ghost" id="btn-line" target="_blank" rel="noopener">LINEで送る</a>
-  </section>
+    </div>
+</section>
 
 <section id="setup" class="card" hidden>
   <div><span class="tag" id="setup-tag">紅</span></div>
@@ -164,7 +165,6 @@ form{display:flex;flex-direction:column;gap:10px;margin:0}
     <button class="btn" type="submit">これに決める</button>
   </form>
   <p id="setup-wait" class="note" hidden></p>
-  </div>
 </section>
 
 <section id="pass" class="card" hidden>
